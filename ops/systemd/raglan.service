@@ -1,0 +1,17 @@
+[Unit]
+Description=rag-lan stack (docker compose)
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/Users/duwiarsana/CascadeProjects/rag-lan
+RemainAfterExit=yes
+Environment="COMPOSE_PROJECT_NAME=rag-lan"
+ExecStart=/usr/local/bin/docker compose up -d
+ExecStop=/usr/local/bin/docker compose down
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

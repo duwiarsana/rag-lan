@@ -1,0 +1,116 @@
+version: "3.9"
+
+services:
+  web:
+    build:
+      context: ./web
+    container_name: raglan-web
+    env_file:
+      - .env
+    environment:
+      - NEXT_PUBLIC_API_BASE=${NEXT_PUBLIC_API_BASE}
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_started
+    volumes:
+      - ./web:/app
+      - /app/node_modules
+    command: ["sh", "-c", "npm install && npm run dev"]
+
+  api:
+    build:
+      context: ./backend
+    container_name: raglan-api
+    env_file:
+      - .env
+    environment:
+      - QDRANT_URL=${QDRANT_URL}
+      - PG_DSN=${PG_DSN}
+      - REDIS_URL=${REDIS_URL}
+      - WATCH_DIR=${WATCH_DIR}
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL}
+      - EMBEDDING_DEVICE=${EMBEDDING_DEVICE}
+      - QDRANT_COLLECTION=${QDRANT_COLLECTION}
+      - RQ_QUEUE=${RQ_QUEUE}
+      - LOG_LEVEL=${LOG_LEVEL}
+    ports:
+      - "8000:8000"
+    depends_on:
+      qdrant:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./watched:${WATCH_DIR}
+    command: ["sh", "-c", "uvicorn app.main:app --host ${API_BIND_HOST:-0.0.0.0} --port ${PORT:-8000} --reload"]
+
+  worker:
+    build:
+      context: ./backend
+    container_name: raglan-worker
+    env_file:
+      - .env
+    environment:
+      - QDRANT_URL=${QDRANT_URL}
+      - PG_DSN=${PG_DSN}
+      - REDIS_URL=${REDIS_URL}
+      - WATCH_DIR=${WATCH_DIR}
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL}
+      - EMBEDDING_DEVICE=${EMBEDDING_DEVICE}
+      - QDRANT_COLLECTION=${QDRANT_COLLECTION}
+      - RQ_QUEUE=${RQ_QUEUE}
+      - LOG_LEVEL=${LOG_LEVEL}
+    depends_on:
+      - qdrant
+      - postgres
+      - redis
+    volumes:
+      - ./watched:${WATCH_DIR}
+    command: ["python", "worker.py"]
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: raglan-qdrant
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant_storage:/qdrant/storage
+
+  postgres:
+    image: postgres:15
+    container_name: raglan-postgres
+    environment:
+      - POSTGRES_USER=${PG_USER}
+      - POSTGRES_PASSWORD=${PG_PASSWORD}
+      - POSTGRES_DB=${PG_DB}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "${PG_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    container_name: raglan-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  qdrant_storage:
+  pg_data:
+  redis_data:
